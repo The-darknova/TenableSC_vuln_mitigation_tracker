@@ -1,6 +1,8 @@
 # TenableAutomator
 
-A Python utility to automate the extraction of mitigated vulnerabilities from Tenable.sc and compare them against an existing Excel tracking sheet.
+A Python utility that i've been using to automate the extraction of mitigated vulnerabilities from Tenable.sc and compare them against an existing Excel tracking sheet.
+
+The tracker file look like this:... I'll add it later 😅😅😅
 
 ## Features
 
@@ -15,15 +17,17 @@ A Python utility to automate the extraction of mitigated vulnerabilities from Te
 *   Access to a Tenable.sc instance (Host IP, Username, Password)
 *   Network visibility to the Tenable.sc host
 
-## Installation
+## Installation [Linux]
 
 1.  Clone the repository and navigate to the directory:
     ```bash
-    cd TenableAutomator
+    git clone https://github.com/The-darknova/TenableSC_vuln_mitigation_tracker.git
+    cd TenableSC_vuln_mitigation_tracker
     ```
 
-2.  Install the required dependencies:
+2.  Create a venv and Install the required dependencies:
     ```bash
+    python3 -m venv venv && source venv/bin/activate
     pip install -r requirements.txt
     ```
 
@@ -64,5 +68,5 @@ python TrackerUpdate.py -i 192.168.1.50 -c "Tracker.xlsb" -o "raw_vulns.csv" -r 
 
 ## Troubleshooting
 
-*   **Connection Failed**: Ensure you are on the correct network (VPN connected if necessary) and the IP address is reachable.
+*   **Connection Failed**: Ensure you are on the correct network and the Tenable Security Center IP address is reachable.
 *   **Compare File Error**: Ensure the compare file is a valid `.xlsb` Excel file and contains a sheet named `SuiviCorrectifs`.
