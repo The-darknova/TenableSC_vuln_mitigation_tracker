@@ -123,7 +123,7 @@ def compare_vulns(compare_file, output_file):
         # Eliminate rows with 'Statut' == 'Terminée'
         if 'Statut' in df1.columns:
             print("Filtering out 'Terminée' status rows...")
-            df1 = df1[df1['Statut'] != 'Terminée']
+            df1 = df1[df1['Statut'].str.lower() != 'terminée']
         
         df1 = df1.rename(columns={
             'Plugin': 'PluginID', 
