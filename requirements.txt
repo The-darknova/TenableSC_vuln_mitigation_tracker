@@ -1,4 +1,6 @@
 pandas
 pytenable
 pyxlsb
+openpyxl
+python-calamine
 urllib3

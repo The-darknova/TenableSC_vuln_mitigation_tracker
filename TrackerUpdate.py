@@ -1,10 +1,32 @@
 import os
 import urllib3
 import csv
+import getpass
 from tenable.sc import TenableSC
 from datetime import datetime
 import argparse
 import pandas as pd
+
+
+# Monkeypatch pyxlsb if installed to handle sheets missing the DIMENSION record
+try:
+    import pyxlsb.worksheet
+    from collections import namedtuple
+    _Dim = namedtuple('Dimension', ['r', 'h', 'c', 'w'])
+    _orig_pyxlsb_rows = pyxlsb.worksheet.Worksheet.rows
+    def _patched_pyxlsb_rows(self, sparse=False):
+        if self.dimension is None:
+            self.dimension = _Dim(0, 1048576, 0, 256)
+        return _orig_pyxlsb_rows(self, sparse=sparse)
+    pyxlsb.worksheet.Worksheet.rows = _patched_pyxlsb_rows
+except Exception:
+    pass
+
+try:
+    from python_calamine import load_workbook as calamine_load_workbook
+    CALAMINE_AVAILABLE = True
+except ImportError:
+    CALAMINE_AVAILABLE = False
 
 
 # ================= DISPLAY FUNCTIONS IN BOXES =================
@@ -109,13 +131,90 @@ def get_mitigated_data(username, password):
         return []
 
 
+def load_with_calamine(file_path, target_sheet='SuiviCorrectifs', usecols=None):
+    wb = calamine_load_workbook(file_path)
+    sheet_name = None
+    # Look for exact or case-insensitive match
+    for name in wb.sheet_names:
+        if name.strip().lower() == target_sheet.strip().lower():
+            sheet_name = name
+            break
+    if sheet_name is None and wb.sheet_names:
+        sheet_name = wb.sheet_names[0]
+
+    sheet = wb.get_sheet_by_name(sheet_name)
+    data = sheet.to_python(skip_empty_area=False)
+    if not data:
+        return pd.DataFrame()
+
+    headers = [str(col).strip() if col is not None else '' for col in data[0]]
+    df = pd.DataFrame(data[1:], columns=headers)
+    if usecols:
+        existing_cols = [c for c in usecols if c in df.columns]
+        if existing_cols:
+            df = df[existing_cols]
+    return df
+
+
+def load_tracker(compare_file, sheet_name='SuiviCorrectifs'):
+    cols = ['Plugin', 'Plugin Name', 'IP Address', 'Port', 'Protocol', 'NetbiosName', 'DNS Name', 'Statut']
+    ext = os.path.splitext(compare_file)[1].lower()
+
+    if ext == '.csv':
+        return pd.read_csv(compare_file, sep=None, engine='python', usecols=lambda c: c in cols)
+
+    # 1. Try python-calamine direct loader first (native, fast, immune to missing dimension headers)
+    if CALAMINE_AVAILABLE:
+        try:
+            return load_with_calamine(compare_file, target_sheet=sheet_name, usecols=cols)
+        except Exception as e:
+            print(f"Calamine direct loader notice: {e}, trying pandas engines...")
+
+    # 2. Try pandas read_excel with available engines
+    if ext == '.xlsb':
+        engines = ['calamine', 'pyxlsb', None]
+    elif ext in ['.xlsx', '.xlsm']:
+        engines = ['openpyxl', 'calamine', None]
+    else:
+        engines = [None, 'openpyxl', 'calamine', 'pyxlsb']
+
+    last_error = None
+    for engine in engines:
+        try:
+            kwargs = {'sheet_name': sheet_name, 'usecols': lambda c: c in cols}
+            if engine is not None:
+                kwargs['engine'] = engine
+            return pd.read_excel(compare_file, **kwargs)
+        except Exception as e:
+            last_error = e
+            continue
+
+    # Fallback to reading first sheet if named sheet fails
+    for engine in engines:
+        try:
+            kwargs = {'usecols': lambda c: c in cols}
+            if engine is not None:
+                kwargs['engine'] = engine
+            return pd.read_excel(compare_file, **kwargs)
+        except Exception:
+            continue
+
+    if last_error:
+        raise last_error
+    raise ValueError(f"Could not read tracker file: {compare_file}")
+
+
 # ================= COMPARE FILES =================
 def compare_vulns(compare_file, output_file):
     if os.path.exists(compare_file) and os.path.exists(output_file):
         print(f"Comparing {compare_file} and {output_file}...")
-        # Load Excel file and rename columns to match Tenable export format
+        # Load tracker file and rename columns to match Tenable export format
         # Added 'Statut' to usecols for filtering
-        df1 = pd.read_excel(compare_file, sheet_name='SuiviCorrectifs', usecols=['Plugin', 'Plugin Name', 'IP Address', 'Port', 'Protocol', 'NetbiosName', 'DNS Name', 'Statut'], engine='pyxlsb')
+        try:
+            df1 = load_tracker(compare_file, sheet_name='SuiviCorrectifs')
+        except Exception as e:
+            print(f"Error loading tracker file {compare_file}: {e}")
+            return None
         
         # Add Excel Row Number (Index starts at 0, Excel header is row 1, so data starts at row 2)
         df1['ExcelRow'] = df1.index + 2
@@ -123,7 +222,7 @@ def compare_vulns(compare_file, output_file):
         # Eliminate rows with 'Statut' == 'Terminée'
         if 'Statut' in df1.columns:
             print("Filtering out 'Terminée' status rows...")
-            df1 = df1[df1['Statut'].str.lower() != 'terminée']
+            df1 = df1[df1['Statut'].fillna('').astype(str).str.strip().str.lower() != 'terminée']
         
         df1 = df1.rename(columns={
             'Plugin': 'PluginID', 
@@ -132,7 +231,7 @@ def compare_vulns(compare_file, output_file):
             'DNS Name': 'DNSName'
         })
 
-        df2 = pd.read_csv(output_file)
+        df2 = pd.read_csv(output_file, sep=None, engine='python')
         
         display_data("--- Tracker Head (Renamed) ---")
         print(df1.head())
@@ -165,7 +264,7 @@ def main():
 
     # ================= GET USERNAME AND PASSWORD =================
     username = input("Enter Tenable Security Center username: ")
-    password = input("Enter Tenable Security Center password: ")
+    password = getpass.getpass("Enter Tenable Security Center password: ")
 
     data = get_mitigated_data(username, password)
 
@@ -174,8 +273,8 @@ def main():
         
         # Save to CSV for easy reading
         try:
-            with open(SC_OUTPUT_FILE, 'w', newline='') as f:
-                writer = csv.DictWriter(f, fieldnames=['PluginID', 'PluginName', 'IPAddress', 'Port', 'Protocol', 'NetbiosName', 'DNSName'])
+            with open(SC_OUTPUT_FILE, 'w', newline='', encoding='utf-8') as f:
+                writer = csv.DictWriter(f, fieldnames=['PluginID', 'PluginName', 'IPAddress', 'Port', 'Protocol', 'NetbiosName', 'DNSName'], delimiter=';')
                 writer.writeheader()
                 writer.writerows(data)
             
@@ -200,15 +299,15 @@ def main():
             print(matched_lines)
             print("-" * 30)
 
-        # Save to CSV for easy reading
+        # Save to CSV for easy reading (semicolon separated)
         try:
-            with open(SC_RESULTS_FILE, 'w', newline='') as f:
+            with open(SC_RESULTS_FILE, 'w', newline='', encoding='utf-8') as f:
                 # Includes ExcelRow in the output
                 fieldnames = ['PluginID', 'PluginName', 'IPAddress', 'Port', 'Protocol', 'NetbiosName', 'DNSName', 'ExcelRow']
                 # Filter to only existing columns just in case
                 fieldnames = [col for col in fieldnames if col in comparison.columns]
                 
-                writer = csv.DictWriter(f, fieldnames=fieldnames, extrasaction='ignore')
+                writer = csv.DictWriter(f, fieldnames=fieldnames, delimiter=';', extrasaction='ignore')
                 writer.writeheader()
                 # iterating over DataFrame rows as dicts
                 writer.writerows(comparison.to_dict('records'))
