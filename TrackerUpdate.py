@@ -80,54 +80,48 @@ def get_mitigated_data(username, password):
 
     display_data(f"Connecting to Tenable Security Center at {SC_HOST}...")
 
-    try:
-        sc = TenableSC(SC_HOST, ssl_verify=False)
-        sc.login(username, password)
-    except Exception as e:
-        print(f"Connection failed: {e.args}")
-        return []
+    sc_url = SC_HOST if SC_HOST.startswith(('http://', 'https://')) else f"https://{SC_HOST}"
 
-    mitigated_data = []
-    
-    print("Querying 'Patched' vulnerabilities...")
-    
     try:
-        # Use tool='vulndetails' to get the granular data for every instance
-        # Filter ('lastMitigated', '=', '0:7') selects vulns fixed in the last 7 days
-        # Filter ('severity', '=', '2,3,4') selects Medium, High, and Critical severities
-        vulns = sc.analysis.vulns(
-            source='patched', 
-            tool='vulndetails',
-            filters=[
-                ('lastMitigated', '=', SC_TIME_FILTER),
-                ('severity', '=', '2,3,4')
-            ]
-        )
-        
-        count = 0
-        for vuln in vulns:
-            # Extract the specific fields requested
-            entry = {
-                'PluginID': vuln.get('pluginID', 'N/A'),
-                'PluginName': vuln.get('pluginName', 'N/A'),
-                'IPAddress': vuln.get('ip', 'N/A'),
-                'Port': vuln.get('port', 'N/A'),
-                'Protocol': vuln.get('protocol', 'N/A'),
-                'NetbiosName': vuln.get('netbiosName', 'N/A'),
-                'DNSName': vuln.get('dnsName', 'N/A')
-            }
-            mitigated_data.append(entry)
+        with TenableSC(url=sc_url, username=username, password=password, ssl_verify=False) as sc:
+            mitigated_data = []
             
-            count += 1
-            if count % 1000 == 0:
-                print(f"     ...processed {count} records...")
+            print("Querying 'Patched' vulnerabilities...")
+            
+            # Use tool='vulndetails' to get the granular data for every instance
+            # Filter ('lastMitigated', '=', '0:7') selects vulns fixed in the last 7 days
+            # Filter ('severity', '=', '2,3,4') selects Medium, High, and Critical severities
+            vulns = sc.analysis.vulns(
+                source='patched', 
+                tool='vulndetails',
+                filters=[
+                    ('lastMitigated', '=', SC_TIME_FILTER),
+                    ('severity', '=', '2,3,4')
+                ]
+            )
+            
+            count = 0
+            for vuln in vulns:
+                # Extract the specific fields requested
+                entry = {
+                    'PluginID': vuln.get('pluginID', 'N/A'),
+                    'PluginName': vuln.get('pluginName', 'N/A'),
+                    'IPAddress': vuln.get('ip', 'N/A'),
+                    'Port': vuln.get('port', 'N/A'),
+                    'Protocol': vuln.get('protocol', 'N/A'),
+                    'NetbiosName': vuln.get('netbiosName', 'N/A'),
+                    'DNSName': vuln.get('dnsName', 'N/A')
+                }
+                mitigated_data.append(entry)
+                
+                count += 1
+                if count % 1000 == 0:
+                    print(f"     ...processed {count} records...")
 
-        sc.logout()
-        return mitigated_data
+            return mitigated_data
 
     except Exception as e:
-        print(f"Error retrieving vulnerabilities: {e.args}")
-        sc.logout()
+        print(f"Error connecting or retrieving vulnerabilities: {e}")
         return []
 
 
