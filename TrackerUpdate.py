@@ -16,7 +16,7 @@ try:
     _orig_pyxlsb_rows = pyxlsb.worksheet.Worksheet.rows
     def _patched_pyxlsb_rows(self, sparse=False):
         if self.dimension is None:
-            self.dimension = _Dim(0, 1048576, 0, 256)
+            self.dimension = _Dim(0, 1048576, 0, 16384)
         return _orig_pyxlsb_rows(self, sparse=sparse)
     pyxlsb.worksheet.Worksheet.rows = _patched_pyxlsb_rows
 except Exception:
@@ -290,7 +290,7 @@ def main():
         if 'ExcelRow' in comparison.columns:
             matched_lines = comparison['ExcelRow'].tolist()
             print("\nMatched Excel Line Numbers:")
-            print(matched_lines)
+            print(f"[{'; '.join(map(str, matched_lines))}]")
             print("-" * 30)
 
         # Save to CSV for easy reading (semicolon separated)
