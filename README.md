@@ -6,8 +6,8 @@ The tracker file look like this:... I'll add it later 😅😅😅
 
 ## Features
 
-*   **Fetch Mitigated Vulnerabilities**: Connects to Tenable.sc API to retrieve vulnerabilities mitigated within a specified timeframe (default: last 7 days).
-*   **Tracker Comparison**: Compares the retrieved data against a tracking sheet (`.xlsb`, `.xlsx`, or `.csv`) to identify which tracked vulnerabilities have been fixed.
+*   **Fetch Mitigated Vulnerabilities**: Connects to Tenable.sc API to retrieve vulnerabilities mitigated within a specified timeframe (default: last 7 days) and stores them to a CSV file.
+*   **Optional Tracker Comparison**: Optionally compares the retrieved data against a tracking sheet (`.xlsb`, `.xlsx`, or `.csv`) to identify which tracked vulnerabilities have been fixed.
 *   **Filtering**: Automatically filters out already closed status ("Terminée") from the tracker during comparison.
 *   **Results Export**: Generates CSV reports of the findings.
 
@@ -36,7 +36,7 @@ The tracker file look like this:... I'll add it later 😅😅😅
 Run the script using python. You will be prompted for your Tenable.sc credentials securely.
 
 ```bash
-python TrackerUpdate.py -i <TENABLE_HOST> -c <TRACKER_FILE> [options]
+python TrackerUpdate.py -i <TENABLE_HOST> [options]
 ```
 
 ### Arguments
@@ -44,14 +44,35 @@ python TrackerUpdate.py -i <TENABLE_HOST> -c <TRACKER_FILE> [options]
 | Argument | Flag | Required | Default | Description |
 | :--- | :--- | :---: | :--- | :--- |
 | **Host** | `-i`, `--host` | Yes | - | IP address or hostname of the Tenable.sc server. |
-| **Compare File** | `-c`, `--compare` | Yes | - | Path to the tracking file (`.xlsb`, `.xlsx`, or `.csv`). |
-| **Output File** | `-o`, `--output` | No | `mitigated_vulns.csv` | File to save the raw mitigated vulnerabilities fetched from Tenable. |
-| **Results File** | `-r`, `--results` | No | `results.csv` | File to save the final comparison results (matches found). |
-| **Time Filter** | `-t`, `--time-filter` | No | `0:7` | Time range for "last mitigated" filter in format `start:days`. Default `0:7` means last 7 days. |
+| **Compare File** | `-c`, `--compare` | No | `None` | Path to the tracking file (`.xlsb`, `.xlsx`, or `.csv`). If omitted, only stores mitigated vulnerabilities. |
+| **Output File** | `-o`, `--output` | No | `mitigated_vulns.csv` / `unmitigated_vulns.csv` | File to save the raw vulnerabilities fetched from Tenable (`unmitigated_vulns.csv` when `-u` is used). |
+| **Results File** | `-r`, `--results` | No | `results.csv` | File to save the final comparison results (matches found, when `-c` is provided). |
+| **Time Filter** | `-t`, `--time-filter` | No | `0:7` | Time range for "last mitigated" filter in format `start:days`, or `all` for all timeframes (ignored with `-u`). Default `0:7` means last 7 days. |
+| **Not Mitigated** | `-u`, `--unmitigated`, `--not-mitigated` | No | `False` | Fetch not mitigated (active/cumulative) vulnerabilities instead of mitigated ones. |
 
 ### Examples
 
-**Basic Run (Last 7 days)**
+**Extract Only (Last 7 days, no comparison)**
+```bash
+python TrackerUpdate.py -i 192.168.1.50
+```
+
+**Extract Only (All timeframes)**
+```bash
+python TrackerUpdate.py -i 192.168.1.50 -t all -o "all_mitigated_vulns.csv"
+```
+
+**Extract Not Mitigated Vulnerabilities**
+```bash
+python TrackerUpdate.py -i 192.168.1.50 -u -o "unmitigated_vulns.csv"
+```
+
+**Extract Only with Custom Output and Time Range**
+```bash
+python TrackerUpdate.py -i 192.168.1.50 -o "mitigated_last_30d.csv" -t 0:30
+```
+
+**Basic Run with Comparison (Last 7 days)**
 ```bash
 python TrackerUpdate.py -i 192.168.1.50 -c "Tracker_Vulnerabilités_2025.xlsb"
 ```
